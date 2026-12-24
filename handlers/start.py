@@ -1,8 +1,13 @@
 from telegram import Update
 from telegram.ext import ContextTypes
 
+from database.users import add_user
+
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user = update.effective_user
+    add_user(user.id, user.username)
+
     message = (
         "سلام! 🌱\n"
         "به دستیار هوشمند مطالعه خوش اومدی.\n\n"
