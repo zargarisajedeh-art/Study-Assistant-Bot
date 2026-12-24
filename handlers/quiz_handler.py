@@ -29,55 +29,59 @@ def parse_json_response(text):
         return json.loads(match.group())
 
 
+def is_bad_option(option):
+    """گزینه‌ای که خالی است یا فقط «۱» یا «گزینه ۱» است"""
+    return re.fullmatch(r"\s*(گزینه)?\s*[1-4۱-۴]?\s*[).]?\s*", str(option)) is not None
+
+
 async def generate_quiz(text):
     prompt = f"""
 از متن جزوه دقیقاً ۲ سؤال چهارگزینه‌ای بساز.
-هر سؤال دقیقاً ۴ گزینه دارد و فقط از متن باشد.
-"answer" باید شماره گزینه صحیح (۱ تا ۴) به صورت عدد انگلیسی باشد.
+هر گزینه باید یک عبارت کامل و معنی‌دار از موضوع جزوه باشد.
+هرگز به‌جای متن گزینه فقط عدد ننویس.
+"answer" شماره گزینه صحیح است (۱ تا ۴) به صورت عدد انگلیسی.
 فقط JSON برگردان و چیز دیگری ننویس.
 
-{{
-  "questions": [
-    {{"question": "متن سؤال", "options": ["گزینه ۱", "گزینه ۲", "گزینه ۳", "گزینه ۴"], "answer": 1}},
-    {{"question": "متن سؤال", "options": ["گزینه ۱", "گزینه ۲", "گزینه ۳", "گزینه ۴"], "answer": 2}}
-  ]
-}}
+نمونه قالب (موضوع این نمونه را در سؤال‌ها استفاده نکن):
+{{"questions": [{{"question": "آب در فشار معمولی در چه دمایی می‌جوشد؟", "options": ["صفر درجه", "پنجاه درجه", "صد درجه", "دویست درجه"], "answer": 3}}]}}
 
 متن جزوه:
 {text[:2500]}
 """
 
-    response = await asyncio.to_thread(ask_ai, prompt, 600, 600)
+    # مدل کوچک گاهی خروجی خراب می‌دهد، پس تا ۳ بار تلاش می‌کنیم
+    for attempt in range(3):
+        response = await asyncio.to_thread(ask_ai, prompt, 600, 600)
 
-    if response.startswith("خطا در هوش مصنوعی:"):
-        raise RuntimeError(response)
+        if response.startswith("خطا در هوش مصنوعی:"):
+            raise RuntimeError(response)
 
-    data = parse_json_response(response)
-    questions = data.get("questions", [])
+        try:
+            valid = []
+            for q in parse_json_response(response)["questions"]:
+                options = q.get("options")
+                answer = int(q.get("answer"))
+                if (
+                    q.get("question")
+                    and "می‌جوشد" not in q["question"]
+                    and isinstance(options, list)
+                    and len(options) == 4
+                    and len(set(map(str, options))) == 4
+                    and not any(is_bad_option(o) for o in options)
+                    and 1 <= answer <= 4
+                ):
+                    valid.append({
+                        "question": q["question"],
+                        "options": options,
+                        "answer_number": answer
+                    })
+        except (ValueError, KeyError, TypeError, AttributeError):
+            continue
 
-    if not isinstance(questions, list) or len(questions) < 1:
-        raise ValueError("ساختار سؤال‌ها معتبر نیست.")
+        if len(valid) >= QUIZ_QUESTION_COUNT:
+            return valid[:QUIZ_QUESTION_COUNT]
 
-    valid = []
-    for q in questions[:QUIZ_QUESTION_COUNT]:
-        options = q.get("options")
-        answer = int(q.get("answer"))
-        if (
-            q.get("question")
-            and isinstance(options, list)
-            and len(options) == 4
-            and 1 <= answer <= 4
-        ):
-            valid.append({
-                "question": q["question"],
-                "options": options,
-                "answer_number": answer
-            })
-
-    if not valid:
-        raise ValueError("هیچ سؤال معتبری ساخته نشد.")
-
-    return valid
+    raise ValueError("هیچ سؤال معتبری ساخته نشد.")
 
 
 def format_question(question, index, total):
