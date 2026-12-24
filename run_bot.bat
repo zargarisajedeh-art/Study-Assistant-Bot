@@ -1,5 +1,5 @@
 @echo off
-cd /d C:\Users\S\Desktop\AI_Study_Assistant
+cd /d "%~dp0"
 
 :loop
 venv\Scripts\python.exe main.py
